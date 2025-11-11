@@ -632,10 +632,7 @@ function draw() {
   updateGrid();
   drawGrid();
 
-  // Randomly swap images based on intensity
-  if (frameCount % max(1, floor(20 - (intensity * 15))) === 0) {
-    swapRandomCells(floor(2 + intensity * 8));
-  }
+  // Cells swap automatically based on lifespan now
 }
 
 function drawLoadingScreen() {
@@ -696,7 +693,7 @@ function drawPlayButton() {
 }
 
 function initializeGrid() {
-  let numCells = floor(100 + intensity * 100); // 100-200 cells based on intensity
+  let numCells = 300; // Always 300 cells for maximum chaos
 
   for (let i = 0; i < numCells; i++) {
     let cell = createCell();
@@ -711,6 +708,9 @@ function createCell() {
   let gridX = random(0, cols);
   let gridY = random(0, rows);
 
+  // Much higher effect probability - 60-70% of cells
+  let effectProb = 0.6 + intensity * 0.1;
+
   return {
     gridX: gridX,
     gridY: gridY,
@@ -721,13 +721,17 @@ function createCell() {
     size: cellSize,
     targetSize: cellSize,
     sigilIndex: sigilIndex,
-    effect: random() < 0.3 ? floor(random(1, 9)) : EFFECTS.NONE,
-    effectIntensity: random(0.5, 1),
+    effect: random() < effectProb ? floor(random(1, 9)) : EFFECTS.NONE,
+    effectIntensity: random(0.8, 1.5), // More intense effects
     rotation: 0,
-    rotationSpeed: random(-0.02, 0.02),
+    rotationSpeed: random(-0.05, 0.05), // Faster rotation
     buzzOffsetX: 0,
     buzzOffsetY: 0,
-    alpha: 255
+    alpha: 255,
+    frameCreated: frameCount, // Track when this cell was created
+    lifespan: floor(random(30, 60)), // Live for 0.5-1 second (at 60fps)
+    velocity: createVector(random(-2, 2), random(-2, 2)), // Add velocity for movement
+    audioScale: 1
   };
 }
 
@@ -762,41 +766,82 @@ function analyzeAudio() {
 }
 
 function updateGrid() {
-  // Adjust grid cell count based on intensity
-  let targetCellCount = floor(100 + intensity * 100);
-
-  while (gridCells.length < targetCellCount) {
+  // Keep 300 cells always
+  while (gridCells.length < 300) {
     gridCells.push(createCell());
   }
 
-  while (gridCells.length > targetCellCount) {
-    let removed = gridCells.pop();
-    returnIndex(removed.sigilIndex);
+  // Swap out cells that have exceeded their lifespan
+  for (let i = gridCells.length - 1; i >= 0; i--) {
+    let cell = gridCells[i];
+    let age = frameCount - cell.frameCreated;
+
+    if (age > cell.lifespan) {
+      // Return old image to pool
+      returnIndex(cell.sigilIndex);
+      // Replace with new cell
+      gridCells[i] = createCell();
+      cell = gridCells[i]; // Update reference
+    }
   }
 
   for (let cell of gridCells) {
-    // Audio-reactive buzzing movement
-    let buzzIntensity = (bassEnergy * 15 + midEnergy * 10) * intensity;
-    cell.buzzOffsetX = random(-buzzIntensity, buzzIntensity);
-    cell.buzzOffsetY = random(-buzzIntensity, buzzIntensity);
+    // DRAMATIC audio-reactive movement - multiple layers
 
-    // Smooth position interpolation
-    cell.x = lerp(cell.x, cell.targetGridX * cellSize + width/2 - (cols * cellSize)/2, 0.1);
-    cell.y = lerp(cell.y, cell.targetGridY * cellSize + height/2 - (rows * cellSize)/2, 0.1);
+    // Layer 1: Bass-driven explosive displacement
+    let bassDisplacement = bassEnergy * 40 * (1 + intensity);
+    cell.buzzOffsetX = random(-bassDisplacement, bassDisplacement);
+    cell.buzzOffsetY = random(-bassDisplacement, bassDisplacement);
 
-    // Audio-reactive size variation
-    let sizeVariation = 1 + (bassEnergy * 0.3 + highEnergy * 0.2) * intensity;
-    let baseCellSize = cellSize * (0.85 + random(0.15));
-    cell.targetSize = baseCellSize * sizeVariation;
-    cell.size = lerp(cell.size, cell.targetSize, 0.15);
+    // Layer 2: Mid-frequency flowing movement
+    let midFlow = midEnergy * 20;
+    cell.velocity.x += sin(frameCount * 0.1 + cell.gridX) * midFlow * 0.1;
+    cell.velocity.y += cos(frameCount * 0.1 + cell.gridY) * midFlow * 0.1;
 
-    // Rotation for certain effects
-    cell.rotation += cell.rotationSpeed * (1 + intensity);
+    // Layer 3: High-frequency jitter
+    if (highEnergy > 0.5) {
+      cell.velocity.x += random(-10, 10) * highEnergy;
+      cell.velocity.y += random(-10, 10) * highEnergy;
+    }
 
-    // Increase effect probability as song progresses
-    if (random() < intensity * 0.01) {
-      cell.effect = random() < (0.2 + intensity * 0.3) ? floor(random(1, 9)) : EFFECTS.NONE;
-      cell.effectIntensity = 0.5 + random(0.5);
+    // Apply velocity to position
+    cell.x += cell.velocity.x;
+    cell.y += cell.velocity.y;
+
+    // Damping
+    cell.velocity.mult(0.85);
+
+    // Wrap around screen edges
+    if (cell.x < -cellSize) cell.x = width + cellSize;
+    if (cell.x > width + cellSize) cell.x = -cellSize;
+    if (cell.y < -cellSize) cell.y = height + cellSize;
+    if (cell.y > height + cellSize) cell.y = -cellSize;
+
+    // MASSIVE audio-reactive size variation
+    let sizeMultiplier = 1.0;
+    sizeMultiplier += bassEnergy * 0.8; // Bass makes things huge
+    sizeMultiplier += sin(frameCount * 0.05) * midEnergy * 0.4; // Mid adds pulse
+    sizeMultiplier += highEnergy * 0.3; // High adds shimmer
+    sizeMultiplier *= (0.7 + intensity * 0.6); // Grows with song
+
+    cell.audioScale = lerp(cell.audioScale, sizeMultiplier, 0.2);
+    cell.targetSize = cellSize * cell.audioScale;
+    cell.size = lerp(cell.size, cell.targetSize, 0.3);
+
+    // Faster rotation influenced by audio
+    cell.rotation += cell.rotationSpeed * (1 + intensity + bassEnergy * 2);
+
+    // Constantly change effects based on audio
+    if (random() < 0.02 + intensity * 0.03) {
+      let effectProb = 0.6 + intensity * 0.2 + bassEnergy * 0.1;
+      cell.effect = random() < effectProb ? floor(random(1, 9)) : EFFECTS.NONE;
+      cell.effectIntensity = 0.8 + random(0.7) + bassEnergy * 0.5;
+    }
+
+    // Bass hits change effects MORE
+    if (bassEnergy > 0.8 && random() < 0.3) {
+      cell.effect = floor(random(1, 9));
+      cell.effectIntensity = 1.5 + bassEnergy;
     }
   }
 }
@@ -822,70 +867,82 @@ function drawGrid() {
 }
 
 function applyEffect(cell) {
-  let effectMult = cell.effectIntensity * intensity;
+  let effectMult = cell.effectIntensity * (1 + intensity) * (1 + bassEnergy);
 
   switch(cell.effect) {
     case EFFECTS.DISPLACEMENT:
+      // EXTREME displacement based on audio
+      let displaceAmt = 30 * effectMult * (1 + bassEnergy * 2);
       translate(
-        random(-10 * effectMult, 10 * effectMult),
-        random(-10 * effectMult, 10 * effectMult)
+        random(-displaceAmt, displaceAmt),
+        random(-displaceAmt, displaceAmt)
       );
       break;
 
     case EFFECTS.SCANLINES:
-      // Draw scanlines over image (done in post)
+      // Horizontal scan distortion
+      let scanShift = sin(cell.y * 0.5 + frameCount * 0.2) * 20 * effectMult * midEnergy;
+      translate(scanShift, 0);
       break;
 
     case EFFECTS.PIXELATE:
-      // Achieved through lower draw resolution
+      // Chunky pixelated look via scale down/up
+      let pixelAmt = 0.3 + bassEnergy * 0.4;
+      scale(pixelAmt);
+      scale(1 / pixelAmt);
       break;
 
     case EFFECTS.ROTATE_JITTER:
-      rotate(cell.rotation + random(-0.2 * effectMult, 0.2 * effectMult));
+      // VIOLENT rotation from bass
+      let rotAmt = effectMult * (1 + bassEnergy * 3);
+      rotate(cell.rotation + random(-rotAmt, rotAmt));
       break;
 
     case EFFECTS.SCALE_PULSE:
-      let pulseScale = 1 + sin(frameCount * 0.1 + cell.gridX) * 0.3 * effectMult;
+      // Massive pulsing scale
+      let pulseScale = 1 + sin(frameCount * 0.15 + cell.gridX) * 0.6 * effectMult;
+      pulseScale += bassEnergy * 0.8; // Bass adds to pulse
       scale(pulseScale);
       break;
 
     case EFFECTS.RGB_SPLIT:
-      // This would need custom shader or multiple draws with blend modes
+      // Simulate RGB split with multiple draws
+      tint(255, 0, 0, 150);
+      image(sigils[cell.sigilIndex], -5 * effectMult, 0, cell.size, cell.size);
+      tint(0, 255, 0, 150);
+      image(sigils[cell.sigilIndex], 5 * effectMult, 0, cell.size, cell.size);
+      tint(0, 0, 255, 150);
       break;
 
     case EFFECTS.MIRROR:
-      if (random() > 0.5) scale(-1, 1);
-      else scale(1, -1);
+      // Flip randomly and animate
+      if (sin(frameCount * 0.1 + cell.gridX) > 0) scale(-1, 1);
+      if (cos(frameCount * 0.08 + cell.gridY) > 0) scale(1, -1);
       break;
 
     case EFFECTS.EDGE_DISTORT:
-      rotate(sin(frameCount * 0.05) * 0.3 * effectMult);
-      scale(1 + cos(frameCount * 0.07) * 0.2 * effectMult);
+      // Warping distortion
+      let warpRot = sin(frameCount * 0.08 + cell.gridX * 0.1) * 0.8 * effectMult;
+      let warpScale = 1 + cos(frameCount * 0.1 + cell.gridY * 0.1) * 0.5 * effectMult;
+      rotate(warpRot * (1 + bassEnergy));
+      scale(warpScale * (1 + midEnergy * 0.3), warpScale * (1 + highEnergy * 0.3));
       break;
   }
 
-  // Global rotation jitter from audio
-  if (bassEnergy > 0.7) {
-    rotate(random(-0.1, 0.1) * intensity);
+  // ALWAYS apply bass rotation jitter - make audio obvious
+  if (bassEnergy > 0.5) {
+    rotate(random(-0.3, 0.3) * bassEnergy * (1 + intensity));
   }
-}
 
-function swapRandomCells(count) {
-  for (let i = 0; i < count && i < gridCells.length; i++) {
-    let randomIndex = floor(random(gridCells.length));
-    let cell = gridCells[randomIndex];
+  // High frequency shimmer/shake
+  if (highEnergy > 0.6) {
+    translate(random(-5, 5) * highEnergy, random(-5, 5) * highEnergy);
+  }
 
-    // Return current sigil to pool
-    returnIndex(cell.sigilIndex);
-
-    // Get new unique sigil
-    cell.sigilIndex = getUniqueIndex();
-
-    // Maybe change position
-    if (random() < intensity * 0.5) {
-      cell.targetGridX = random(0, cols);
-      cell.targetGridY = random(0, rows);
-    }
+  // Mid frequency adds waviness
+  if (midEnergy > 0.4) {
+    let wave = sin(frameCount * 0.1 + cell.gridX) * midEnergy * 10;
+    translate(wave, 0);
   }
 }
 
