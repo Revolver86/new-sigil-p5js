@@ -533,6 +533,13 @@ let overallVolume = 0;
 let songProgress = 0;
 let intensity = 0;
 
+// Loading and playback state
+let imagesLoaded = 0;
+let totalImages = 0;
+let allLoaded = false;
+let isPlaying = false;
+let playButton;
+
 // Effect types
 const EFFECTS = {
   NONE: 0,
@@ -550,15 +557,38 @@ function preload() {
   // Load audio file
   song = loadSound('TECHNOMAGI vs EGREGORES Year 3000 (FULL AUDIO).m4a');
 
-  // Load all sigil images
+  totalImages = sigilURLs.length;
+
+  // Load all sigil images with CORS support
   for (let url of sigilURLs) {
-    sigils.push(loadImage(url));
+    loadImage(url,
+      (img) => {
+        sigils.push(img);
+        imagesLoaded++;
+        if (imagesLoaded === totalImages) {
+          allLoaded = true;
+        }
+      },
+      () => {
+        // On error, load a blank placeholder
+        console.log('Failed to load:', url);
+        let placeholder = createGraphics(100, 100);
+        placeholder.background(50);
+        sigils.push(placeholder);
+        imagesLoaded++;
+        if (imagesLoaded === totalImages) {
+          allLoaded = true;
+        }
+      }
+    );
   }
 }
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
   imageMode(CENTER);
+  textAlign(CENTER, CENTER);
+  textSize(24);
 
   // Initialize audio analysis
   fft = new p5.FFT(0.8, 512);
@@ -568,22 +598,26 @@ function setup() {
   cols = ceil(width / cellSize);
   rows = ceil(height / cellSize);
 
-  // Create pool of available indices
-  for (let i = 0; i < sigils.length; i++) {
-    availableIndices.push(i);
-  }
-  shuffleArray(availableIndices);
-
-  // Initialize grid cells
-  initializeGrid();
-
-  // Start the song
-  song.loop();
+  // Wait for images to load before creating grid
+  // Grid will be initialized when play button is clicked
 }
 
 function draw() {
   background(0);
 
+  // Loading screen
+  if (!allLoaded) {
+    drawLoadingScreen();
+    return;
+  }
+
+  // Play button screen
+  if (!isPlaying) {
+    drawPlayButton();
+    return;
+  }
+
+  // Main visualization
   // Analyze audio
   analyzeAudio();
 
@@ -602,6 +636,63 @@ function draw() {
   if (frameCount % max(1, floor(20 - (intensity * 15))) === 0) {
     swapRandomCells(floor(2 + intensity * 8));
   }
+}
+
+function drawLoadingScreen() {
+  fill(255);
+  textSize(32);
+  text('LOADING SIGILS', width / 2, height / 2 - 60);
+
+  // Progress bar
+  let barWidth = 400;
+  let barHeight = 40;
+  let barX = width / 2 - barWidth / 2;
+  let barY = height / 2;
+
+  // Bar outline
+  noFill();
+  stroke(255);
+  strokeWeight(2);
+  rect(barX, barY, barWidth, barHeight);
+
+  // Progress fill
+  let progress = imagesLoaded / totalImages;
+  fill(255, 0, 0);
+  noStroke();
+  rect(barX + 2, barY + 2, (barWidth - 4) * progress, barHeight - 4);
+
+  // Progress text
+  fill(255);
+  textSize(18);
+  text(`${imagesLoaded} / ${totalImages}`, width / 2, barY + barHeight + 40);
+}
+
+function drawPlayButton() {
+  fill(255);
+  textSize(48);
+  text('TECHNOMAGI vs EGREGORES', width / 2, height / 2 - 100);
+
+  textSize(24);
+  text('Year 3000', width / 2, height / 2 - 50);
+
+  // Pulsing play button
+  let pulseSize = 80 + sin(frameCount * 0.05) * 10;
+
+  fill(255, 0, 0);
+  noStroke();
+  circle(width / 2, height / 2 + 80, pulseSize);
+
+  // Play triangle
+  fill(0);
+  triangle(
+    width / 2 - 15, height / 2 + 60,
+    width / 2 - 15, height / 2 + 100,
+    width / 2 + 15, height / 2 + 80
+  );
+
+  fill(255);
+  textSize(18);
+  text('CLICK TO SUMMON', width / 2, height / 2 + 180);
 }
 
 function initializeGrid() {
@@ -810,11 +901,34 @@ function avg(arr) {
 }
 
 function mousePressed() {
-  // Toggle play/pause
-  if (song.isPlaying()) {
-    song.pause();
-  } else {
-    song.play();
+  // Start playback on first click
+  if (!isPlaying && allLoaded) {
+    isPlaying = true;
+
+    // Initialize grid on first play
+    if (gridCells.length === 0) {
+      // Create pool of available indices
+      for (let i = 0; i < sigils.length; i++) {
+        availableIndices.push(i);
+      }
+      shuffleArray(availableIndices);
+
+      // Initialize grid cells
+      initializeGrid();
+    }
+
+    // Start the song
+    song.loop();
+    return;
+  }
+
+  // Toggle play/pause after started
+  if (isPlaying) {
+    if (song.isPlaying()) {
+      song.pause();
+    } else {
+      song.play();
+    }
   }
 }
 
